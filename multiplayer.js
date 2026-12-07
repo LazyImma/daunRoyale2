@@ -21,7 +21,14 @@
   const STATUS_LABEL = { online: 'В сети', in_battle: 'В бою', offline: 'Не в сети' };
 
   function serverUrl() {
-    let url = (window.SERVER_URL || (typeof SERVER_URL !== 'undefined' ? SERVER_URL : 'http://localhost:3000'));
+    let url = (window.SERVER_URL || (typeof SERVER_URL !== 'undefined' ? SERVER_URL : ''));
+    if (!url) {
+      try {
+        const loc = window.location || {};
+        if (loc.protocol === 'http:' || loc.protocol === 'https:') url = loc.origin;
+      } catch (_) { /* noop */ }
+    }
+    if (!url) url = 'http://localhost:3000';
     return String(url).replace(/\/+$/, '');
   }
   function wsUrl(token) { return serverUrl().replace(/^http/, 'ws') + '/ws' + (token ? '?token=' + encodeURIComponent(token) : ''); }
@@ -37,13 +44,52 @@
   }
 
   /* ---------------- HTTP API ---------------- */
+  function apiBaseCandidates() {
+    const candidates = [serverUrl()];
+    try {
+      const loc = window.location || {};
+      if (loc.protocol === 'http:' || loc.protocol === 'https:') {
+        candidates.push(String(loc.origin || '').replace(/\/+$/, ''));
+      }
+    } catch (_) { /* noop */ }
+    candidates.push('http://localhost:3000');
+    return candidates.filter(Boolean).filter((value, index, list) => list.indexOf(value) === index);
+  }
+
   async function api(path, options = {}) {
     const headers = { 'Content-Type': 'application/json' };
     if (options.token != null ? options.token : token()) headers.Authorization = 'Bearer ' + (options.token != null ? options.token : token());
-    const res = await fetch(serverUrl() + path, { method: options.method || 'GET', headers, body: options.body != null ? JSON.stringify(options.body) : undefined });
-    let data = null; try { data = await res.json(); } catch (_) { /* noop */ }
-    if (!res.ok) { const err = new Error((data && data.error) || ('Ошибка сервера ' + res.status)); err.status = res.status; err.data = data; throw err; }
-    return data || {};
+    const requestOptions = { method: options.method || 'GET', headers, body: options.body != null ? JSON.stringify(options.body) : undefined };
+    const bases = apiBaseCandidates();
+    const attempted = [];
+    let lastNetworkError = null;
+    let lastTarget = serverUrl() + path;
+
+    for (let i = 0; i < bases.length; i++) {
+      const base = bases[i];
+      const target = base + path;
+      attempted.push(target);
+      lastTarget = target;
+      let res;
+      try {
+        res = await fetch(target, requestOptions);
+      } catch (networkError) {
+        lastNetworkError = networkError;
+        continue;
+      }
+
+      let data = null; try { data = await res.json(); } catch (_) { /* noop */ }
+      if (!res.ok) { const err = new Error((data && data.error) || ('Ошибка сервера ' + res.status)); err.status = res.status; err.data = data; throw err; }
+      if (i > 0) window.SERVER_URL = base; // remember the reachable backend for API + websocket calls
+      return data || {};
+    }
+
+    const err = new Error('Не удалось связаться с сервером. Проверьте, что сервер запущен и адрес SERVER_URL указывает на него.');
+    err.network = true;
+    err.cause = lastNetworkError;
+    err.serverUrl = lastTarget;
+    err.attempted = attempted;
+    throw err;
   }
 
   /* ---------------- loading screen ---------------- */
