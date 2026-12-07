@@ -1,0 +1,15 @@
+{
+  "name": "daun-royale",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Daun Royale — arena battler with online multiplayer server",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "start-server": "node server/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

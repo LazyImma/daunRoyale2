@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#07132d">
+  <title>Daun Royale</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #07132d;
+      touch-action: none;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    body { display: flex; align-items: center; justify-content: center; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      touch-action: none;
+      cursor: pointer;
+      position: relative;
+      z-index: 0;
+      pointer-events: auto !important;
+    }
+    /* Sound toggle — pinned in the top-right corner of menu + battle. */
+    .sound-toggle {
+      position: fixed; top: 12px; right: 12px; z-index: 60;
+      width: 46px; height: 46px; padding: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px; line-height: 1; cursor: pointer;
+      border-radius: 14px;
+      border: 1.5px solid rgba(255,214,110,.55);
+      background: linear-gradient(180deg, rgba(20,44,92,.97), rgba(10,24,52,.98));
+      color: #fff4c7;
+      box-shadow: 0 4px 14px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.12);
+      transition: transform .08s ease, filter .12s ease;
+      -webkit-user-select: none; user-select: none; touch-action: manipulation;
+      font-family: inherit;
+    }
+    .sound-toggle:hover { filter: brightness(1.12); border-color: #ffdf75; }
+    .sound-toggle:active { transform: translateY(2px); }
+    .sound-toggle[aria-pressed="true"] { color: #9ba9a3; border-color: rgba(255,214,110,.30); filter: brightness(.92); }
+
+    /* Hidden canvases and closed windows must never sit above interactive UI. */
+    canvas.hidden,
+    canvas.is-hidden,
+    canvas[hidden],
+    canvas[aria-hidden="true"],
+    canvas.closed,
+    canvas.is-closed,
+    #game.hidden,
+    #game.is-hidden,
+    #game[hidden] { pointer-events: none !important; z-index: -1 !important; }
+    .hidden,
+    .is-hidden,
+    .closed,
+    .is-closed,
+    .menu-closed,
+    .window-closed,
+    [hidden] { pointer-events: none !important; z-index: -1 !important; }
+    .hidden canvas,
+    .is-hidden canvas,
+    .closed canvas,
+    .is-closed canvas,
+    .menu-closed canvas,
+    .window-closed canvas,
+    [hidden] canvas { pointer-events: none !important; z-index: -1 !important; }
+    /* Canvas-drawn buttons/cards use full-rectangle hit testing in ui.js.
+       Keep no transparent overlay above the game canvas. */
+    noscript { color: white; padding: 2rem; }
+
+    /* ================= Loading + auth (Clash-Royale style) ================= */
+    .loading-screen {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: center; padding: 24px;
+      background:
+        radial-gradient(120% 90% at 50% -10%, rgba(46,110,220,.30), rgba(0,0,0,0) 55%),
+        linear-gradient(180deg, #06122b 0%, #0b2a5e 42%, #123a7a 55%, #07152f 100%);
+      -webkit-user-select: none; user-select: none;
+      transition: opacity .5s ease, visibility .5s ease;
+    }
+    .loading-screen.is-leaving { opacity: 0; visibility: hidden; }
+    .loading-card { width: min(420px, 92vw); text-align: center; color: #fff4c7; }
+    .crown-svg { width: 76px; height: 58px; filter: drop-shadow(0 6px 14px rgba(255,190,60,.45)); animation: crownPulse 2.4s ease-in-out infinite; }
+    .crown-svg.small { width: 52px; height: 40px; }
+    .loading-logo { margin: 12px 0 4px; font-size: 42px; font-weight: 900; letter-spacing: .5px; color: #fff4c7; text-shadow: 0 2px 0 rgba(120,70,5,.6), 0 8px 22px rgba(0,0,0,.5); }
+    .loading-logo .gold { color: #ffd66e; background: linear-gradient(180deg,#fff3b0,#f6c744 45%,#b87912); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+    .loading-subtitle { margin: 0 0 30px; color: #b9d3f0; font-size: 13px; font-weight: 700; letter-spacing: 2.5px; text-transform: uppercase; }
+    .loading-bar {
+      position: relative; width: min(320px, 84vw); height: 22px; margin: 0 auto; border-radius: 999px;
+      background: rgba(4,12,30,.85); border: 1.5px solid rgba(255,214,110,.55); overflow: hidden;
+      box-shadow: inset 0 3px 8px rgba(0,0,0,.55), 0 4px 14px rgba(0,0,0,.35);
+    }
+    .loading-fill {
+      position: absolute; inset: 3px auto 3px 3px; width: 0%; border-radius: 999px;
+      background: linear-gradient(180deg,#fff3b0 0%, #f6c744 45%, #d79432 100%);
+      box-shadow: 0 0 12px rgba(255,200,80,.6); transition: width .35s ease; overflow: hidden;
+    }
+    .loading-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.55), rgba(255,255,255,0)); animation: barShimmer 1.4s linear infinite; }
+    .loading-percent { margin-top: 10px; color: #ffdf8b; font-size: 13px; font-weight: 900; letter-spacing: .5px; }
+    .loading-hint { margin-top: 18px; color: #9fb8dd; font-size: 12px; }
+    .loading-sparkle { position: absolute; inset: 0; pointer-events: none; }
+
+    @keyframes crownPulse { 0%,100% { transform: translateY(0) scale(1); filter: drop-shadow(0 6px 14px rgba(255,190,60,.45)); } 50% { transform: translateY(-4px) scale(1.04); filter: drop-shadow(0 10px 20px rgba(255,190,60,.75)); } }
+    @keyframes barShimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+    @keyframes authFade { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+
+    .auth-overlay {
+      position: fixed; inset: 0; z-index: 50;
+      display: flex; align-items: center; justify-content: center; padding: 24px;
+      background:
+        radial-gradient(120% 90% at 50% -10%, rgba(46,110,220,.30), rgba(0,0,0,0) 55%),
+        linear-gradient(180deg, #06122b 0%, #0b2a5e 42%, #123a7a 55%, #07152f 100%);
+      -webkit-user-select: text; user-select: text;
+    }
+    .auth-card {
+      width: min(400px, 92vw); color: #fff4c7; text-align: center;
+      background: linear-gradient(180deg, rgba(20,44,92,.97), rgba(10,24,52,.98));
+      border: 1.5px solid rgba(255,214,110,.55); border-radius: 22px; padding: 28px 26px 24px;
+      box-shadow: 0 24px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.12), 0 0 40px rgba(255,190,60,.12);
+      animation: authFade .45s ease;
+    }
+    .auth-card::before { content: ""; display: block; height: 3px; margin: -28px -26px 20px; border-radius: 22px 22px 0 0; background: linear-gradient(90deg, transparent, #ffd66e, transparent); }
+    .auth-logo { margin-bottom: 8px; }
+    .auth-card h1 { margin: 8px 0 6px; font-size: 30px; font-weight: 900; color: #ffe49a; text-shadow: 0 2px 0 rgba(120,70,5,.55); }
+    .auth-card h1 .gold { color: #ffd66e; }
+    .auth-card p { margin: 0 0 18px; color: #b9d3f0; font-size: 13.5px; }
+    .auth-card input, .panel-overlay input, .panel-overlay select, .panel-overlay textarea {
+      width: 100%; padding: 12px 14px; margin: 7px 0; border-radius: 12px;
+      border: 1px solid rgba(255,214,110,.28); background: rgba(4,12,30,.85); color: #fff4c7;
+      font-size: 15px; outline: none; -webkit-user-select: text; user-select: text; touch-action: auto;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .auth-card input::placeholder, .panel-overlay input::placeholder { color: #8fa6c8; }
+    .auth-card input:focus, .panel-overlay input:focus { border-color: #ffdf75; box-shadow: 0 0 0 3px rgba(255,214,110,.18); }
+    .auth-avatar-picker, .avatar-picker { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 10px; justify-content: center; }
+    .avatar-choice { border: 1px solid rgba(255,214,110,.30); background: rgba(255,255,255,.06); color: #fff4c7; border-radius: 12px; padding: 8px 10px; cursor: pointer; font-size: 22px; min-width: 58px; }
+    .avatar-choice span { display:block; font-size: 10px; font-weight:800; margin-top:3px; color:#b9d3f0; }
+    .avatar-choice.selected { border-color: #ffdf75; background: rgba(255,214,110,.18); box-shadow: 0 0 0 2px rgba(255,214,110,.18); }
+    #clan-avatar .avatar-choice { min-width: 38px; padding: 6px; font-size: 18px; }
+    .auth-card button, .panel-btn { font-family: inherit; cursor: pointer; }
+    .auth-card button {
+      width: 100%; margin-top: 10px; padding: 12px 14px; border-radius: 13px; font-weight: 900; font-size: 15px;
+      border: 1.5px solid #fff0b3; color: #2d1a04; position: relative; overflow: hidden;
+      background: linear-gradient(180deg,#ffd97a,#f5c75e 45%,#d79432); 
+      box-shadow: 0 5px 0 #6e450b, 0 8px 18px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.45);
+      transition: transform .08s ease, box-shadow .08s ease;
+    }
+    .auth-card button:hover { filter: brightness(1.06); }
+    .auth-card button:active { transform: translateY(3px); box-shadow: 0 2px 0 #6e450b, 0 4px 10px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.45); }
+    .auth-card button.secondary { background: rgba(255,255,255,.07); color: #fff4c7; border-color: rgba(255,214,110,.4); box-shadow: 0 4px 0 rgba(6,14,34,.8), 0 8px 18px rgba(0,0,0,.3); }
+    .auth-card button.secondary:active { box-shadow: 0 1px 0 rgba(6,14,34,.8); }
+    .auth-card button:disabled, .panel-btn:disabled { opacity: .45; cursor: default; }
+    .auth-error { color: #ff9d8f; min-height: 1.3em; margin: 8px 0 0; font-size: 13px; }
+
+    /* ================= Menu panels ================= */
+    .panel-overlay {
+      position: fixed; left: 0; right: 0; top: 0; bottom: 112px; z-index: 30;
+      display: flex; align-items: center; justify-content: center; padding: 12px;
+      background: rgba(5,14,32,.62); -webkit-user-select: text; user-select: text;
+      backdrop-filter: blur(3px);
+    }
+    .panel-card {
+      width: min(560px, 96vw); max-height: 100%; overflow-y: auto; overscroll-behavior: contain;
+      background: linear-gradient(180deg, #142c58, #0b1d3c); color: #fff4c7;
+      border: 1.5px solid rgba(255,214,110,.45); border-radius: 20px; padding: 18px;
+      box-shadow: 0 24px 60px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.10);
+    }
+    .panel-header { display: flex; align-items: center; justify-content: space-between; font-size: 20px; color: #ffe49a; font-weight: 900; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,214,110,.25); }
+    .panel-close { background: rgba(255,255,255,.06); border: 1px solid rgba(255,214,110,.3); color: #cfe1d4; font-size: 16px; cursor: pointer; width: 32px; height: 32px; border-radius: 10px; }
+    .panel-close:hover { color: #ffdf75; border-color: #ffdf75; }
+    .panel-section { margin: 14px 0; padding-top: 12px; border-top: 1px solid rgba(255,214,110,.14); }
+    .panel-section h3 { margin: 4px 0 8px; font-size: 14px; color: #ffdf75; letter-spacing: .3px; }
+    .panel-list { list-style: none; margin: 6px 0; padding: 0; }
+    .panel-row { display: flex; align-items: center; gap: 8px; padding: 7px 4px; flex-wrap: wrap; }
+    .panel-row input { flex: 1 1 140px; width: auto; margin: 0; }
+    .panel-search input { margin: 0; }
+    .panel-name { font-weight: 800; color: #fff4c7; }
+    .panel-muted { color: #9fc4af; font-size: 12px; }
+    .panel-empty { color: #9fc4af; padding: 8px 4px; font-size: 13px; }
+    .panel-error { color: #ff9d8f; font-size: 13px; margin: 6px 0; }
+    .panel-ok { color: #bdf4c9; font-size: 13px; margin: 6px 0; }
+    .panel-btn {
+      margin: 0; padding: 8px 13px; font-size: 12.5px; border-radius: 11px; font-weight: 800;
+      border: 1px solid rgba(255,214,110,.35); background: rgba(255,255,255,.07); color: #fff4c7;
+      box-shadow: 0 3px 0 rgba(4,12,30,.6); transition: transform .08s ease, filter .12s ease;
+    }
+    .panel-btn:hover { filter: brightness(1.1); }
+    .panel-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(4,12,30,.6); }
+    .panel-btn.accent {
+      background: linear-gradient(180deg,#ffd97a,#f5c75e 45%,#d79432); color: #2d1a04; border-color: #fff0b3;
+      box-shadow: 0 4px 0 #6e450b, 0 6px 14px rgba(0,0,0,.3); 
+    }
+    .panel-btn.accent:active { box-shadow: 0 1px 0 #6e450b; }
+    .status-pill { font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,.08); color: #cfe1d4; border: 1px solid rgba(255,255,255,.10); }
+    .status-pill.status-online { background: rgba(55,130,75,.35); color: #bdf4c9; border-color: rgba(55,130,75,.4); }
+    .status-pill.status-in_battle { background: rgba(255,155,60,.25); color: #ffdf8b; border-color: rgba(255,155,60,.35); }
+    .status-pill.status-offline { background: rgba(255,255,255,.06); color: #9ba9a3; }
+    .clan-create-form { display: grid; gap: 4px; }
+    .clan-create-form .panel-row { padding: 2px 0; }
+    .clan-create-form input { margin: 0; }
+    .clan-header { display: flex; align-items: center; gap: 12px; }
+    .clan-header h3 { margin: 0; font-size: 17px; color: #fff4c7; }
+    .clan-icon { font-size: 30px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: rgba(255,214,110,.10); border: 1px solid rgba(255,214,110,.35); border-radius: 12px; }
+    .clan-chat-log { max-height: 180px; overflow-y: auto; background: rgba(4,12,30,.65); border-radius: 10px; padding: 8px; margin-bottom: 8px; font-size: 13px; border: 1px solid rgba(255,255,255,.06); }
+    .clan-chat-msg { padding: 5px 2px; border-bottom: 1px solid rgba(255,255,255,.05); }
+    .clan-chat-msg b { color: #ffdf8b; }
+
+    /* In-match: nothing from the menu may cover the arena. */
+    body.in-match .panel-overlay,
+    body.in-match .panel-card,
+    body.in-match .modal,
+    body.in-match .menu-panel,
+    body.in-match .menu-overlay,
+    body.in-match .deck-panel,
+    body.in-match .card-info,
+    body.in-match .auth-overlay,
+    body.in-match .loading-screen,
+    body.in-match #friends-overlay,
+    body.in-match #clans-overlay,
+    body.in-match #auth-overlay,
+    body.in-match #loading-screen { display: none !important; pointer-events: none !important; }
+
+    @media (max-width: 480px) { .panel-overlay { bottom: 96px; padding: 8px; } .loading-logo { font-size: 34px; } }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="540" height="960" aria-label="Daun Royale — 2D игра на Canvas"></canvas>
+  <noscript>Для игры необходимо включить JavaScript.</noscript>
+
+  <!-- Sound on/off toggle (menu + battle) -->
+  <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Выключить звук" aria-pressed="false" title="Выключить звук">🔊</button>
+
+  <!-- Full-screen loading splash -->
+  <div id="loading-screen" class="loading-screen" style="display:flex;" role="status" aria-live="polite">
+    <div class="loading-card">
+      <svg class="crown-svg" viewBox="0 0 64 48" aria-hidden="true">
+        <defs>
+          <linearGradient id="loadingCrownGold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#fff3b0"/><stop offset=".45" stop-color="#f6c744"/><stop offset="1" stop-color="#b87912"/>
+          </linearGradient>
+        </defs>
+        <path d="M8 38 L12 12 L23 26 L32 7 L41 26 L52 12 L56 38 Z" fill="url(#loadingCrownGold)" stroke="#8a5c0c" stroke-width="1.5"/>
+        <rect x="7" y="36" width="50" height="7" rx="2" fill="url(#loadingCrownGold)"/>
+        <circle cx="12" cy="13" r="3" fill="#fff3b0"/><circle cx="32" cy="8" r="3.4" fill="#ff5f7a"/><circle cx="52" cy="13" r="3" fill="#5ee7ff"/>
+        <circle cx="23" cy="26" r="2" fill="#8fd8ff"/><circle cx="41" cy="26" r="2" fill="#bd77ff"/><circle cx="32" cy="39" r="2.4" fill="#ff5f7a"/>
+      </svg>
+      <h1 class="loading-logo"><span class="gold">Daun</span> Royale</h1>
+      <p class="loading-subtitle">Royal Arena · Clash of Kings</p>
+      <div class="loading-bar"><div id="loading-fill" class="loading-fill"></div></div>
+      <div id="loading-percent" class="loading-percent">0%</div>
+      <p class="loading-hint">Загружаем королевство…</p>
+    </div>
+  </div>
+
+  <!-- Registration / login gate -->
+  <div id="auth-overlay" class="auth-overlay" style="display:flex;">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <svg class="crown-svg small" viewBox="0 0 64 48" aria-hidden="true">
+          <defs>
+            <linearGradient id="authCrownGold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#fff3b0"/><stop offset=".45" stop-color="#f6c744"/><stop offset="1" stop-color="#b87912"/>
+            </linearGradient>
+          </defs>
+          <path d="M8 38 L12 12 L23 26 L32 7 L41 26 L52 12 L56 38 Z" fill="url(#authCrownGold)" stroke="#8a5c0c" stroke-width="1.5"/>
+          <rect x="7" y="36" width="50" height="7" rx="2" fill="url(#authCrownGold)"/>
+          <circle cx="12" cy="13" r="3" fill="#fff3b0"/><circle cx="32" cy="8" r="3.4" fill="#ff5f7a"/><circle cx="52" cy="13" r="3" fill="#5ee7ff"/>
+          <circle cx="23" cy="26" r="2" fill="#8fd8ff"/><circle cx="41" cy="26" r="2" fill="#bd77ff"/><circle cx="32" cy="39" r="2.4" fill="#ff5f7a"/>
+        </svg>
+      </div>
+      <h1><span class="gold">Daun</span> Royale</h1>
+      <p>Вход или регистрация по логину и паролю</p>
+      <input id="auth-username" type="text" maxlength="20" placeholder="Логин" autocomplete="username">
+      <input id="auth-password" type="password" maxlength="64" placeholder="Пароль" autocomplete="current-password">
+      <input id="auth-avatar" type="hidden" value="king">
+      <div class="auth-avatar-picker" id="auth-avatar-choices" aria-label="Выбор аватарки">
+        <button type="button" class="avatar-choice selected" data-avatar-id="king" data-avatar-emoji="👑">👑<span>Король</span></button>
+        <button type="button" class="avatar-choice" data-avatar-id="knight" data-avatar-emoji="⚔️">⚔️<span>Рыцарь</span></button>
+        <button type="button" class="avatar-choice" data-avatar-id="princess" data-avatar-emoji="👸">👸<span>Принцесса</span></button>
+        <button type="button" class="avatar-choice" data-avatar-id="goblin" data-avatar-emoji="👺">👺<span>Гоблин</span></button>
+        <button type="button" class="avatar-choice" data-avatar-id="dragon" data-avatar-emoji="🐉">🐉<span>Дракон</span></button>
+        <button type="button" class="avatar-choice" data-avatar-id="pekka" data-avatar-emoji="🤖">🤖<span>П.Е.К.К.А.</span></button>
+      </div>
+      <p style="margin:4px 0 10px;font-size:11px;color:#9fb8dd;">Аватарку можно менять после регистрации. Новые фоны и рамки открываются за кубки и Батл Пасс.</p>
+      <div id="auth-error" class="auth-error" role="alert"></div>
+      <button id="auth-login" type="button">Войти</button>
+      <button id="auth-register" type="button" class="secondary">Зарегистрироваться</button>
+    </div>
+  </div>
+
+  <!-- Friends panel (canvas "Друзья" tab) -->
+  <div id="friends-overlay" class="panel-overlay" style="display:none;"></div>
+  <!-- Clan panel (canvas "Клан" tab) -->
+  <div id="clans-overlay" class="panel-overlay" style="display:none;"></div>
+
+  <script src="config.js"></script>
+  <script src="cards.js"></script>
+  <script src="sound.js"></script>
+  <script src="ui.js"></script>
+  <script src="multiplayer.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
